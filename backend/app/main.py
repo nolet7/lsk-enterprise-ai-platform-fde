@@ -38,7 +38,12 @@ class Chat(BaseModel):
     agent_id:str
     question:str
     tenant:str="demo"
-def tenant_for(request: Request):\n    identity=getattr(request.state,"identity",None)\n    if identity:return identity["tenant"]\n    if os.getenv("REQUIRE_AUTH","false").lower()=="true":raise HTTPException(401,"Identity required")\n    return "demo"\ndef record(event,detail):
+def tenant_for(request: Request):
+    identity=getattr(request.state,"identity",None)
+    if identity:return identity["tenant"]
+    if os.getenv("REQUIRE_AUTH","false").lower()=="true":raise HTTPException(401,"Identity required")
+    return "demo"
+def record(event,detail):
     with conn() as c: c.execute("INSERT INTO audit VALUES (?,?,?)",(str(uuid.uuid4()),event,json.dumps(detail)))
 @app.get("/healthz")
 def health():return {"status":"ok","mode":"poc"}
@@ -52,14 +57,16 @@ def portal():return FileResponse("/app/frontend/index.html")
 def apps():
     with conn() as c:return [dict(x) for x in c.execute("SELECT * FROM apps")]
 @app.get("/api/tickets")
-def tickets():
-    with conn() as c:return [dict(x) for x in c.execute("SELECT * FROM tickets ORDER BY rowid DESC")]
+def tickets(request: Request):
+    with conn() as c:
+        rows = c.execute("SELECT * FROM tickets WHERE tenant=? ORDER BY rowid DESC", (tenant_for(request),))
+        return [dict(row) for row in rows]
 @app.post("/api/tickets")
 def create_ticket(t:Ticket,request:Request):
     t_id=str(uuid.uuid4())
     with conn() as c:c.execute("INSERT INTO tickets VALUES (?,?,?,?,?,?)",(t_id,tenant_for(request),t.requester,t.category,t.detail,"open"))
     REQUESTS.labels("legacy_ticket","ok").inc()
-    record("ticket_created",{"id":t_id})
+    record("ticket_created", {"id": t_id, "tenant": tenant_for(request)})
     return {"id":t_id,"status":"open"}
 @app.post("/api/deployments")
 def deployment(d:Deployment,request:Request):
@@ -68,11 +75,13 @@ def deployment(d:Deployment,request:Request):
         if not c.execute("SELECT id FROM apps WHERE id=?",(d.app_id,)).fetchone():raise HTTPException(404,"Unknown app")
         d_id=str(uuid.uuid4())
         c.execute("INSERT INTO deployments VALUES (?,?,?,?,?,?)",(d_id,tenant_for(request),d.app_id,d.requester,d.environment,"requested"))
-    record("deployment_requested",{"id":d_id})
+    record("deployment_requested", {"id": d_id, "tenant": tenant_for(request)})
     return {"id":d_id,"status":"requested","note":"No deployment executed; approval needed"}
 @app.get("/api/deployments")
-def deployments():
-    with conn() as c:return [dict(x) for x in c.execute("SELECT * FROM deployments")]
+def deployments(request: Request):
+    with conn() as c:
+        rows = c.execute("SELECT * FROM deployments WHERE tenant=?", (tenant_for(request),))
+        return [dict(row) for row in rows]
 @app.get("/api/agents")
 def agents():return [{"id":k,**v} for k,v in AGENTS.items()]
 @app.post("/api/agents/chat")
@@ -89,12 +98,22 @@ async def chat(q:Chat,request:Request):
         raise
     finally:DURATION.labels("ai_chat").observe(time.monotonic()-start)
 @app.get("/api/audit")
-def audit():
-    with conn() as c:return [dict(x) for x in c.execute("SELECT * FROM audit ORDER BY rowid DESC LIMIT 100")]
+def audit(request: Request):
+    identity = getattr(request.state, "identity", None)
+    if identity and "platform-auditor" not in identity.get("roles", []):
+        raise HTTPException(403, "platform-auditor role required")
+    with conn() as c:
+        rows = c.execute(
+            "SELECT * FROM audit WHERE json_extract(detail, '$.tenant')=? ORDER BY rowid DESC LIMIT 100",
+            (tenant_for(request),),
+        )
+        return [dict(row) for row in rows]
 
 # Pilot modules are optional in POC; fail closed when REQUIRE_AUTH=true.
 from middleware.identity import auth_gate
 from observability.otel import instrument
 app.middleware("http")(auth_gate)
 instrument(app)
-\n# Import read-only tool gateway after route declarations to avoid circular initialization.\nfrom . import mcp_gateway\n
+
+# Import read-only tool gateway after route declarations to avoid circular initialization.
+from . import mcp_gateway

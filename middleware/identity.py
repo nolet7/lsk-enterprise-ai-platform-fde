@@ -27,7 +27,8 @@ async def auth_gate(request:Request,call_next):
     except Exception:
         DENIED.labels("invalid_token").inc()
         return JSONResponse({"detail":"Invalid identity or tenant"},status_code=401)
-    # All handlers must derive tenant from request.state.identity, never client JSON.\n    if request.url.path.startswith("/api/deployments") and request.method=="POST" and "platform-requester" not in request.state.identity["roles"]:
+    # All handlers must derive tenant from request.state.identity, never client JSON.
+    if request.url.path.startswith("/api/deployments") and request.method=="POST" and "platform-requester" not in request.state.identity["roles"]:
         DENIED.labels("missing_role").inc()
         return JSONResponse({"detail":"platform-requester role required"},status_code=403)
     return await call_next(request)
