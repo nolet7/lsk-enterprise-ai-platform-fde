@@ -1,5 +1,13 @@
 # LSK Enterprise AI Platform — Forward Deployment Engineering
 
+## Release evidence
+
+Review the [runtime source](https://github.com/nolet7/lsk-enterprise-ai-platform-fde/tree/production) and [validation entry point](https://github.com/nolet7/lsk-enterprise-ai-platform-fde/blob/production/.github/workflows/ci.yml).
+
+The runtime branch contains the application, identity middleware, Helm and Terraform. A separate runtime change repairs Python startup and adds tenant-scoped listings and audit access.
+
+Run the proposed runtime fix through CI, verify issuer-based identity and tenant isolation end to end, then validate the production chart with an approved digest and exercise rollback and recovery.
+
 Fictional B2B commercial IT and digital services organization. **Legacy first:** existing application registry, support requests and deployment-approval requests. AI support and procurement RAG are layered onto those workflows using a configurable **real OpenAI-compatible chat model endpoint**; no fabricated inference fallback.
 
 ## Phase branches
